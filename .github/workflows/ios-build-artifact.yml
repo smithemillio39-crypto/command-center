@@ -4,6 +4,9 @@ name: Build iOS artifact
 # release and never commits the update feed; it only produces an unsigned .ipa
 # for local Sideloadly installation and verification.
 on:
+  push:
+    branches:
+      - feature/command-center-remote-upgrade
   workflow_dispatch:
 
 permissions:
