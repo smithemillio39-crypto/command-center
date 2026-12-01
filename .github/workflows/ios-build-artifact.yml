@@ -52,7 +52,10 @@ jobs:
           set -euo pipefail
           APP="build/Build/Products/Release-iphoneos/CommandCenter.app"
           test -d "$APP"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$APP/Info.plist"
+          # Build 13 is already on the phone. Start this independent artifact
+          # workflow above it so Sideloadly can replace the installed app.
+          BUILD_NUMBER=$((100 + ${{ github.run_number }}))
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist"
           rm -rf Payload CommandCenter.ipa
           mkdir -p Payload
