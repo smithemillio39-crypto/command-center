@@ -13,15 +13,18 @@ const { execFileSync } = require('node:child_process');
 const { createDesktopService } = require('./desktop');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-desktop-test-'));
+const otherDir = path.join(root, 'OtherDesktop');
 const icons = path.join(root, 'icons');
 const lnk = path.join(root, 'Test Notepad.lnk');
 const url = path.join(root, 'Example.url');
+const otherUrl = path.join(otherDir, 'Other Example.url');
 
 function quote(value) {
   return "'" + String(value).replace(/'/g, "''") + "'";
 }
 
 function createFixtures() {
+  fs.mkdirSync(otherDir, { recursive: true });
   const script = [
     '$w = New-Object -ComObject WScript.Shell;',
     `$s = $w.CreateShortcut(${quote(lnk)});`,
@@ -31,6 +34,9 @@ function createFixtures() {
     `$u = $w.CreateShortcut(${quote(url)});`,
     '$u.TargetPath = "https://example.com";',
     '$u.Save();',
+    `$o = $w.CreateShortcut(${quote(otherUrl)});`,
+    '$o.TargetPath = "https://example.org";',
+    '$o.Save();',
   ].join(' ');
   execFileSync('powershell.exe', [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script,
@@ -112,7 +118,21 @@ async function main() {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     closeNewNotepads(beforeLaunch);
 
-    console.log('PASS desktop inventory, icon, rename, removal, stale launch refusal');
+    const multi = createDesktopService({
+      dirs: [root, otherDir],
+      iconDir: path.join(root, 'icons-multi'),
+    });
+    try {
+      const combined = await multi.refresh();
+      assert.equal(combined.apps.length, 2, 'two Desktop folders were not combined');
+      assert.equal(multi.dirs().length, 2, 'the helper collapsed the Desktop folders');
+      assert.ok(combined.apps.some((app) => app.title === 'Renamed Notepad'));
+      assert.ok(combined.apps.some((app) => app.title === 'Other Example'));
+    } finally {
+      multi.stop();
+    }
+
+    console.log('PASS desktop inventory, icon, rename, removal, two-folder sync, stale launch refusal');
     console.log('icons:', first.apps.map((app) => `${app.title}=${iconWidths.get(app.title)}px`).join(', '));
     console.log('launched:', launched);
   } finally {

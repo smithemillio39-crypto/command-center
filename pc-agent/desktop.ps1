@@ -29,12 +29,15 @@ if ([string]::IsNullOrWhiteSpace($Dirs)) {
     ) -join ';'
 }
 
-$Dirs = @(
+# Do not assign this array back to $Dirs: the [string] parameter constraint
+# would join it with spaces and lose the boundary between the two folders.
+$dirList = @(
     $Dirs -split ';' |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
         ForEach-Object { [IO.Path]::GetFullPath($_.Trim()) } |
         Select-Object -Unique
 )
+
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing @"
@@ -135,7 +138,7 @@ public static class CCDesktop
 
 $apps = New-Object System.Collections.Generic.List[object]
 
-foreach ($dir in $Dirs) {
+foreach ($dir in $dirList) {
     if (-not (Test-Path -LiteralPath $dir)) { continue }
 
     $files = @(Get-ChildItem -LiteralPath $dir -File -Force -ErrorAction SilentlyContinue |
@@ -178,6 +181,6 @@ foreach ($dir in $Dirs) {
 $sorted = @($apps | Sort-Object title, id)
 [pscustomobject]@{
     ok   = $true
-    dirs = @($Dirs)
+    dirs = @($dirList)
     apps = $sorted
 } | ConvertTo-Json -Compress -Depth 4
