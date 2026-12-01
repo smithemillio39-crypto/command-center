@@ -6,6 +6,7 @@ struct ContentView: View {
     @StateObject private var updater = Updater()
     @State private var showSettings = false
     @State private var pendingPower: Command?
+    @State private var inputMode: RemoteInputMode?
 
     var body: some View {
         ZStack {
@@ -20,6 +21,8 @@ struct ContentView: View {
                     }
 
                     UpdateCard(updater: updater)
+
+                    DesktopAppsCard(model: model)
 
                     WindowSwitcherCard(model: model)
 
@@ -38,9 +41,12 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 6)
-                .padding(.bottom, 40)
+                .padding(.bottom, 24)
             }
             .refreshable { await model.refresh() }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            InputDock(model: model, mode: $inputMode)
         }
         .preferredColorScheme(.dark)
         .task { model.start() }

@@ -16,11 +16,21 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile, spawn } = require('node:child_process');
 const { createFileService } = require('./files');
+const { createDesktopService, DesktopError } = require('./desktop');
 
 const CONFIG_PATH = path.join(__dirname, 'agent.config.json');
-const AGENT_VERSION = '1.0.0';
+const AGENT_VERSION = '1.1.0';
 const MAX_BODY = 8 * 1024;
 const IS_WINDOWS = process.platform === 'win32';
+const WINDOW_ACTIONS = new Set(['focus', 'minimize', 'maximize', 'restore', 'close']);
+const desktopService = createDesktopService();
+
+class WindowActionError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 
 /* ------------------------------------------------------------------ config */
 
@@ -599,6 +609,9 @@ const server = http.createServer(async (req, res) => {
         stream: true,
         input: true,
         files: true,
+        desktop: IS_WINDOWS,
+        desktopApps: desktopService.list().apps.length,
+        windowActions: [...WINDOW_ACTIONS],
         fileRoots: fileService().roots().map((root) => root.label),
       });
       return;
@@ -661,6 +674,134 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // Desktop shortcut inventory. The service caches the shell scan; this route
+    // only waits for the first scan, never re-runs PowerShell per poll.
+    if (req.method === 'GET' && url.pathname === '/desktop/apps') {
+      if (!IS_WINDOWS) {
+        send(res, 501, { ok: false, error: 'desktop shortcuts need a Windows PC' });
+        return;
+      }
+      try {
+        if (!desktopService.list().revision) await desktopService.refresh();
+        send(res, 200, { ok: true, ...desktopService.list() });
+      } catch (error) {
+        send(res, 500, { ok: false, error: 'could not read desktop shortcuts: ' + error.message });
+      }
+      return;
+    }
+
+    const iconMatch = url.pathname.match(/^\/desktop\/apps\/([a-f0-9]{64})\/icon$/);
+    if (req.method === 'GET' && iconMatch) {
+      if (!IS_WINDOWS) {
+        send(res, 501, { ok: false, error: 'desktop icons need a Windows PC' });
+        return;
+      }
+      try {
+        const icon = desktopService.icon(iconMatch[1]);
+        const stat = fs.statSync(icon.path);
+        const etag = '"' + icon.version.replace(/"/g, '') + '"';
+        if (req.headers['if-none-match'] === etag) {
+          res.writeHead(304, { ETag: etag, 'Cache-Control': 'private, max-age=86400' });
+          res.end();
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'image/png',
+          'Content-Length': stat.size,
+          'Cache-Control': 'private, max-age=86400',
+          ETag: etag,
+        });
+        fs.createReadStream(icon.path).on('error', () => res.end()).pipe(res);
+      } catch (error) {
+        if (error instanceof DesktopError) send(res, error.status, { ok: false, error: error.message });
+        else send(res, 500, { ok: false, error: 'could not read shortcut icon: ' + error.message });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/desktop/apps/launch') {
+      if (!IS_WINDOWS) {
+        send(res, 501, { ok: false, error: 'desktop shortcuts need a Windows PC' });
+        return;
+      }
+      const raw = await readBody(req);
+      let body;
+      try {
+        body = raw ? JSON.parse(raw) : {};
+      } catch {
+        send(res, 400, { ok: false, error: 'body must be JSON' });
+        return;
+      }
+      const id = String(body.id || '').trim();
+      if (!/^[a-f0-9]{64}$/.test(id)) {
+        send(res, 400, { ok: false, error: 'id must be a desktop shortcut id' });
+        return;
+      }
+      try {
+        const title = await desktopService.launch(id);
+        console.log(`desktop launch -> ${title}`);
+        send(res, 200, { ok: true, id, result: `opened ${title}` });
+      } catch (error) {
+        if (error instanceof DesktopError) send(res, error.status, { ok: false, error: error.message });
+        else send(res, 500, { ok: false, error: 'could not open that shortcut: ' + error.message });
+      }
+      return;
+    }
+
+    async function windowAction(hwnd, action) {
+      const output = await run('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        path.join(__dirname, 'windows.ps1'),
+        '-Hwnd',
+        String(hwnd),
+        '-Action',
+        action,
+      ]);
+      const text = output.replace(/^\uFEFF/, '').trim() || '{}';
+      let result;
+      try {
+        result = JSON.parse(text);
+      } catch {
+        throw new Error('window helper returned invalid JSON');
+      }
+      if (!result.ok) throw new WindowActionError(409, 'the window is no longer available');
+      return result;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/windows/action') {
+      const raw = await readBody(req);
+      let body;
+      try {
+        body = raw ? JSON.parse(raw) : {};
+      } catch {
+        send(res, 400, { ok: false, error: 'body must be JSON' });
+        return;
+      }
+
+      const hwnd = Math.trunc(Number(body.hwnd));
+      const action = String(body.action || '');
+      if (!Number.isFinite(hwnd) || hwnd <= 0) {
+        send(res, 400, { ok: false, error: 'hwnd is required' });
+        return;
+      }
+      if (!WINDOW_ACTIONS.has(action)) {
+        send(res, 400, { ok: false, error: `action must be one of ${[...WINDOW_ACTIONS].join(', ')}` });
+        return;
+      }
+
+      try {
+        const result = await windowAction(hwnd, action);
+        send(res, 200, { ok: true, hwnd, action, result });
+      } catch (error) {
+        send(res, error.status || 500, { ok: false, hwnd, action, error: error.message });
+      }
+      return;
+    }
+
     if (req.method === 'POST' && url.pathname === '/windows/activate') {
       const raw = await readBody(req);
       let body;
@@ -678,19 +819,10 @@ const server = http.createServer(async (req, res) => {
       }
 
       try {
-        await run('powershell.exe', [
-          '-NoProfile',
-          '-NonInteractive',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-File',
-          path.join(__dirname, 'windows.ps1'),
-          '-Activate',
-          String(hwnd),
-        ]);
-        send(res, 200, { ok: true, hwnd });
+        await windowAction(hwnd, 'focus');
+        send(res, 200, { ok: true, hwnd, action: 'focus' });
       } catch (error) {
-        send(res, 500, { ok: false, error: 'could not switch windows: ' + error.message });
+        send(res, error.status || 500, { ok: false, error: 'could not switch windows: ' + error.message });
       }
       return;
     }
@@ -770,6 +902,7 @@ server.listen(config.port, '0.0.0.0', () => {
     } catch (err) {
       console.warn('  input helper did not start: ' + err.message);
     }
+    desktopService.start();
   }
 });
 
