@@ -47,6 +47,33 @@ Other routes, and why not them: **Expo/EAS** (cloud iOS builds, but React Native
 
 With a free Apple ID it stops opening after 7 days - re-run Sideloadly, or use SideStore/AltStore to re-sign on-device.
 
+## Professor Quack iPhone companion
+
+The separate **Professor Quack** SwiftUI app opens Professor Quack's existing
+phone-friendly interface on the PC. Chat, terminal commands, permissions and
+local Ollama models stay on the computer; the iPhone is a remote screen and
+input device.
+
+Remote access uses Tailscale Serve's private HTTPS endpoint. Tailscale's free
+Personal plan supports connecting your own devices. Install Tailscale and sign
+in to the same tailnet on the PC and iPhone; do not use Funnel or router
+port-forwarding.
+
+1. Start Professor Quack on the PC and confirm it is listening on port `8765`.
+2. In a Windows terminal, run `tailscale serve --bg 8765`. Keep Tailscale connected
+   and use the HTTPS `.ts.net` address that the command reports.
+3. In **Actions**, run **Build Professor Quack iOS artifact** on
+   `feature/command-center-remote-upgrade`. Download the latest
+   `ProfessorQuack-ipa-<number>` artifact and extract `ProfessorQuack.ipa`.
+4. Install the unsigned IPA with Sideloadly as described above. In the app,
+   enter the HTTPS `.ts.net` address from Tailscale Serve.
+
+The iPhone app only accepts HTTPS `.ts.net` addresses and stays on that same
+host while browsing. Tailscale must be connected on the phone and PC. Professor
+Quack's Full Access mode can run commands on the PC; only enable it from the
+phone when you intend to use those capabilities. Ollama and model files remain
+local to the PC.
+
 ## Pairing it with the PC
 
 1. Install Node.js LTS, then double-click `pc-agent/start-agent.bat` (or `node server.js` in that folder).
