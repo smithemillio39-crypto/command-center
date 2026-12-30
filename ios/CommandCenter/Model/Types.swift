@@ -33,3 +33,32 @@ enum Command: String, Hashable {
     case cancelShutdown = "system.cancelShutdown"
     case launch = "app.launch"
 }
+
+/// Direct window actions supported by the PC agent.
+enum WindowAction: String, Hashable, CaseIterable {
+    case focus
+    case minimize
+    case maximize
+    case restore
+    case close
+
+    var label: String {
+        switch self {
+        case .focus: return "Bring to front"
+        case .minimize: return "Minimize"
+        case .maximize: return "Maximize"
+        case .restore: return "Restore"
+        case .close: return "Close"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .focus: return "arrow.up.forward.app"
+        case .minimize: return "minus.square"
+        case .maximize: return "arrow.up.left.and.arrow.down.right"
+        case .restore: return "arrow.down.right.and.arrow.up.left"
+        case .close: return "xmark.square"
+        }
+    }
+}

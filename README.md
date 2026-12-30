@@ -47,6 +47,33 @@ Other routes, and why not them: **Expo/EAS** (cloud iOS builds, but React Native
 
 With a free Apple ID it stops opening after 7 days - re-run Sideloadly, or use SideStore/AltStore to re-sign on-device.
 
+## Professor Quack iPhone companion
+
+The separate **Professor Quack** SwiftUI app opens Professor Quack's existing
+phone-friendly interface on the PC. Chat, terminal commands, permissions and
+local Ollama models stay on the computer; the iPhone is a remote screen and
+input device.
+
+Remote access uses Tailscale Serve's private HTTPS endpoint. Tailscale's free
+Personal plan supports connecting your own devices. Install Tailscale and sign
+in to the same tailnet on the PC and iPhone; do not use Funnel or router
+port-forwarding.
+
+1. Start Professor Quack on the PC and confirm it is listening on port `8765`.
+2. In a Windows terminal, run `tailscale serve --bg 8765`. Keep Tailscale connected
+   and use the HTTPS `.ts.net` address that the command reports.
+3. In **Actions**, run **Build Professor Quack iOS artifact** on
+   `feature/professor-quack-ipa`. Download the latest
+   `ProfessorQuack-ipa-<number>` artifact and extract `ProfessorQuack.ipa`.
+4. Install the unsigned IPA with Sideloadly as described above. In the app,
+   enter the HTTPS `.ts.net` address from Tailscale Serve.
+
+The iPhone app only accepts HTTPS `.ts.net` addresses and stays on that same
+host while browsing. Tailscale must be connected on the phone and PC. Professor
+Quack's Full Access mode can run commands on the PC; only enable it from the
+phone when you intend to use those capabilities. Ollama and model files remain
+local to the PC.
+
 ## Pairing it with the PC
 
 1. Install Node.js LTS, then double-click `pc-agent/start-agent.bat` (or `node server.js` in that folder).
@@ -58,7 +85,31 @@ With a free Apple ID it stops opening after 7 days - re-run Sideloadly, or use S
 
 Volume (draggable dial), mute, media play/pause/skip, lock, sleep, screen off, app launchers (Steam Big Picture, Chrome, Discord, Spotify, Files, Task Manager, Settings, Terminal - all editable), and restart/shutdown with a 60-second cancellable delay.
 
+The **My Desktop** card enumerates the real shortcuts in the logged-in and Public Desktop folders (`.lnk` and `.url`), keeps their original names, extracts the shell icons, and updates when a shortcut is added, renamed or removed. It is searchable and opens by opaque id; the phone never receives a file path. The **Running** card lists visible application windows and can focus, minimize, maximize, restore or request a graceful close. A permanent bottom dock opens a large mouse pad or keyboard panel without taking over the page.
+
 A connected controller drives the app itself: A play/pause, B mute, X previous, Y next, D-pad up/down volume, bumpers skip.
+
+## Desktop and window agent endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /desktop/apps` | cached shortcut inventory plus a revision |
+| `GET /desktop/apps/:id/icon` | cached 128 px shell icon (PNG) |
+| `POST /desktop/apps/launch` | launch one shortcut by opaque id |
+| `GET /windows` | visible windows with normal/minimized/maximized state |
+| `POST /windows/action` | `focus`, `minimize`, `maximize`, `restore` or `close` |
+
+Desktop and icon routes require the same `X-Agent-Token` as every other command. Shortcut ids are SHA-256 hashes of the source path; `/windows/action` accepts only a finite action set, and close posts `WM_CLOSE` rather than terminating the process.
+
+Run the PC checks with:
+
+```
+cd pc-agent
+node test-desktop.js
+node test-windows.js
+node test-agent.js
+node test-files.js
+```
 
 ## Paddle - streaming the PC to the iPhone
 
@@ -98,16 +149,20 @@ Run `node test-files.js` for the end-to-end check against a throwaway root.
 
 Verified:
 
-- The Swift compiles and packages on the macOS runner (Actions run 45723961808, all steps green).
+- The Swift compiled and packaged on the macOS runner before this upgrade (Actions run 45723961808, all steps green).
 - Locally: the agent serves `/status` with a valid token, returns 401 without one, and 400 for unknown actions or malformed JSON.
 - Locally: `/stream` delivered 76 frames in 5.1 s (15 fps) at 960x540, 54 KB per frame, 0.83 MB/s, decoded as valid JPEG.
 - Locally: `/input` moved the real Windows pointer from 1300,700 to 31,17 through the Node agent and the PowerShell helper.
-- Locally: `node test-files.js` passed 17/17 - upload/download byte-identical, `..` and absolute-path escapes rejected, unknown root rejected, trash keeps the file, no `.part` left behind.
+- Locally: `node test-files.js` passed 25/25 - upload/download byte-identical, `..` and absolute-path escapes rejected, unknown root rejected, trash keeps the file, no `.part` left behind.
+- Locally: `node test-desktop.js` passed inventory, 128 px shell icons, rename, removal, stale-id refusal and a real shortcut launch.
+- Locally: `node test-windows.js` passed state detection, minimize, restore, maximize and graceful close on a disposable Notepad window.
+- Locally: `node test-agent.js` passed the authenticated inventory/icon/launch/window-action round trip and stale-id refusal.
 
 Not verified:
 
+- The upgraded Swift (`DesktopApps.swift`, `InputDock.swift`, the new client methods) still has to compile on the macOS runner.
 - Installing on a physical iPhone with Sideloadly, and the trust prompt.
-- The new Swift (`PaddleClient.swift`, `PaddleView.swift`) has not been compiled yet - the macOS runner builds it.
 - Streaming latency over Wi-Fi from a real iPhone, and how it behaves with the phone on a different subnet.
 - The volume percentage is an estimate from what the app set - Windows has no dependency-free way to read the mixer, so it can drift from the real level.
 - Controller mapping on real hardware.
+- Desktop icons for unusual shell extensions or shortcuts whose target has no extractable icon; those fall back to the generic application icon.

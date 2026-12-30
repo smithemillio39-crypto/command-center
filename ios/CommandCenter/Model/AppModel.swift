@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -15,6 +16,11 @@ final class AppModel: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var clearErrorTask: Task<Void, Never>?
     private var suppressVolumeUntil = Date.distantPast
+    private var desktopRequestInFlight = false
+    private var windowsRequestInFlight = false
+    private var desktopRevision = ""
+    private var loadingIconIDs = Set<String>()
+    private var iconVersions: [String: String] = [:]
 
     @Published var host: String { didSet { defaults.set(host, forKey: Key.host) } }
     @Published var port: Int { didSet { defaults.set(port, forKey: Key.port) } }
@@ -33,6 +39,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var muted = false
     @Published private(set) var windows: [PCWindow] = []
     @Published private(set) var windowsLoading = false
+    @Published private(set) var desktopApps: [DesktopShortcut] = []
+    @Published private(set) var desktopLoading = false
+    @Published private(set) var launchingAppID: String?
+    @Published private(set) var appIcons: [String: UIImage] = [:]
     @Published private(set) var controllerName: String?
     @Published var errorMessage: String?
     @Published private(set) var testResult: String?
@@ -128,6 +138,7 @@ final class AppModel: ObservableObject {
                 volume = Double(level)
             }
             if let flag = status.muted { muted = flag }
+            await loadDesktopApps(showingSpinner: false)
         } catch {
             isOnline = false
         }
@@ -191,15 +202,98 @@ final class AppModel: ObservableObject {
 
     /// Reloads the PC's open windows. A failure keeps the last list, since the
     /// status dot already reports whether the agent is reachable.
-    func loadWindows() async {
-        guard client.isConfigured else { return }
-        windowsLoading = true
-        defer { windowsLoading = false }
+    func loadWindows(showingSpinner: Bool = true) async {
+        guard client.isConfigured, !windowsRequestInFlight else { return }
+        windowsRequestInFlight = true
+        if showingSpinner { windowsLoading = true }
+        defer {
+            windowsRequestInFlight = false
+            windowsLoading = false
+        }
         do {
             windows = try await client.windows()
             isOnline = true
         } catch {
             // Leave the previous list in place.
+        }
+    }
+
+    /// Reloads the real Desktop shortcuts. The revision check avoids touching
+    /// SwiftUI's state on every two-second status poll.
+    func loadDesktopApps(showingSpinner: Bool = true) async {
+        guard client.isConfigured, !desktopRequestInFlight else { return }
+        desktopRequestInFlight = true
+        if showingSpinner { desktopLoading = true }
+        defer {
+            desktopRequestInFlight = false
+            if showingSpinner { desktopLoading = false }
+        }
+
+        do {
+            let snapshot = try await client.desktopApps()
+            let changed = snapshot.revision != desktopRevision || snapshot.apps != desktopApps
+            if changed {
+                desktopRevision = snapshot.revision
+                desktopApps = snapshot.apps
+                let ids = Set(snapshot.apps.map(\.id))
+                appIcons = appIcons.filter { ids.contains($0.key) }
+                iconVersions = iconVersions.filter { ids.contains($0.key) }
+            }
+            loadIcons(for: snapshot.apps)
+            isOnline = true
+        } catch {
+            // Keep the last inventory; a transient scan should not blank the card.
+        }
+    }
+
+    func icon(for shortcut: DesktopShortcut) -> UIImage? {
+        appIcons[shortcut.id]
+    }
+
+    private func loadIcons(for shortcuts: [DesktopShortcut]) {
+        for shortcut in shortcuts {
+            let version = shortcut.iconVersion ?? ""
+            if appIcons[shortcut.id] != nil, iconVersions[shortcut.id] == version { continue }
+            guard !loadingIconIDs.contains(shortcut.id) else { continue }
+            loadingIconIDs.insert(shortcut.id)
+
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let data = try await self.client.desktopIcon(id: shortcut.id)
+                    if let image = UIImage(data: data) {
+                        self.appIcons[shortcut.id] = image
+                        self.iconVersions[shortcut.id] = version
+                    }
+                } catch {
+                    // A missing icon falls back to the SF Symbol tile.
+                }
+                self.loadingIconIDs.remove(shortcut.id)
+            }
+        }
+    }
+
+    func launchDesktopApp(_ shortcut: DesktopShortcut) async {
+        guard client.isConfigured else {
+            show(error: "Add your PC's address and pairing token in Settings.")
+            return
+        }
+        guard launchingAppID == nil else { return }
+        Haptics.tap()
+        launchingAppID = shortcut.id
+        defer { launchingAppID = nil }
+
+        do {
+            _ = try await client.launchDesktopApp(id: shortcut.id)
+            isOnline = true
+            errorMessage = nil
+            Haptics.success()
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            await loadWindows(showingSpinner: false)
+        } catch {
+            show(error: error.localizedDescription)
+            Haptics.failure()
+            await loadDesktopApps(showingSpinner: false)
         }
     }
 
@@ -212,11 +306,48 @@ final class AppModel: ObservableObject {
                 Haptics.success()
                 errorMessage = nil
                 try? await Task.sleep(nanoseconds: 400_000_000)
-                await loadWindows()
+                await loadWindows(showingSpinner: false)
             } catch {
                 show(error: error.localizedDescription)
             }
         }
+    }
+
+    /// Runs a direct window action from the Running card.
+    func performWindowAction(_ window: PCWindow, _ action: WindowAction) {
+        Haptics.tap()
+        Task {
+            do {
+                _ = try await client.windowAction(hwnd: window.hwnd, action: action)
+                isOnline = true
+                errorMessage = nil
+                Haptics.success()
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                await loadWindows(showingSpinner: false)
+            } catch {
+                Haptics.failure()
+                show(error: error.localizedDescription)
+                await loadWindows(showingSpinner: false)
+            }
+        }
+    }
+
+    /// Sends the mouse/keyboard events used by the permanent bottom dock.
+    func sendInputs(_ events: [[String: Any]]) {
+        guard client.isConfigured, !events.isEmpty else { return }
+        Task {
+            for event in events {
+                do {
+                    try await client.input(event)
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    func sendInput(_ event: [String: Any]) {
+        sendInputs([event])
     }
 
     // MARK: - Settings

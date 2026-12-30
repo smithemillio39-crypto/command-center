@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// The PC's open windows as a scrollable list. One tap raises the window on the
-/// PC, so you never have to drag a pointer across a mirrored screen to get to it.
+/// The PC's open windows. Tap a row to raise it; the menu next to it minimizes,
+/// maximizes, restores or asks the app to close normally. This is a command
+/// surface, not a mirrored desktop.
 struct WindowSwitcherCard: View {
     @ObservedObject var model: AppModel
     @State private var showAll = false
+    @State private var pendingClose: PCWindow?
 
     private var visible: [PCWindow] {
         guard !showAll, model.windows.count > collapsedCount else { return model.windows }
@@ -16,7 +18,7 @@ struct WindowSwitcherCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("ON THE PC")
+                Text("RUNNING")
                     .font(.system(size: 11, weight: .semibold))
                     .tracking(1.4)
                     .foregroundStyle(.white.opacity(0.55))
@@ -37,6 +39,7 @@ struct WindowSwitcherCard: View {
                         .background(Circle().fill(.white.opacity(0.10)))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Refresh running windows")
             }
 
             if model.windows.isEmpty {
@@ -48,12 +51,7 @@ struct WindowSwitcherCard: View {
             } else {
                 VStack(spacing: 6) {
                     ForEach(visible) { window in
-                        Button {
-                            model.activate(window)
-                        } label: {
-                            row(for: window)
-                        }
-                        .buttonStyle(.plain)
+                        row(for: window)
                     }
                 }
 
@@ -74,10 +72,66 @@ struct WindowSwitcherCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(tint: .ccViolet, strength: 0.10)
-        .task { await model.loadWindows() }
+        .task {
+            await model.loadWindows()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if Task.isCancelled { break }
+                await model.loadWindows(showingSpinner: false)
+            }
+        }
+        .confirmationDialog(
+            pendingClose.map { "Close \($0.title)?" } ?? "Close window?",
+            isPresented: Binding(
+                get: { pendingClose != nil },
+                set: { if !$0 { pendingClose = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let window = pendingClose {
+                Button("Close window", role: .destructive) {
+                    model.performWindowAction(window, .close)
+                    pendingClose = nil
+                }
+                Button("Cancel", role: .cancel) { pendingClose = nil }
+            }
+        } message: {
+            Text("The app receives a normal close request and can ask to save first.")
+        }
     }
 
     private func row(for window: PCWindow) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                model.activate(window)
+            } label: {
+                rowContent(for: window)
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Menu {
+                windowMenu(for: window)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.42))
+                    .frame(width: 30, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Actions for \(window.title)")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassSurface(
+            RoundedRectangle(cornerRadius: 14, style: .continuous),
+            strength: 0.06,
+            gloss: 0.12
+        )
+    }
+
+    private func rowContent(for window: PCWindow) -> some View {
         HStack(spacing: 11) {
             Image(systemName: symbol(for: window.process))
                 .font(.system(size: 14, weight: .semibold))
@@ -106,20 +160,50 @@ struct WindowSwitcherCard: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.28))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassSurface(
-            RoundedRectangle(cornerRadius: 14, style: .continuous),
-            strength: 0.06,
-            gloss: 0.12
-        )
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func windowMenu(for window: PCWindow) -> some View {
+        Button {
+            model.performWindowAction(window, .focus)
+        } label: {
+            Label(WindowAction.focus.label, systemImage: WindowAction.focus.symbol)
+        }
+
+        if window.minimized == true || window.state == "maximized" {
+            Button {
+                model.performWindowAction(window, .restore)
+            } label: {
+                Label(WindowAction.restore.label, systemImage: WindowAction.restore.symbol)
+            }
+        } else {
+            Button {
+                model.performWindowAction(window, .minimize)
+            } label: {
+                Label(WindowAction.minimize.label, systemImage: WindowAction.minimize.symbol)
+            }
+            Button {
+                model.performWindowAction(window, .maximize)
+            } label: {
+                Label(WindowAction.maximize.label, systemImage: WindowAction.maximize.symbol)
+            }
+        }
+
+        Divider()
+
+        Button(role: .destructive) {
+            pendingClose = window
+        } label: {
+            Label(WindowAction.close.label, systemImage: WindowAction.close.symbol)
+        }
     }
 
     private func subtitle(for window: PCWindow) -> String {
         let name = window.process.isEmpty ? "app" : window.process
-        return window.minimized == true ? "\(name) · minimized" : name
+        if window.minimized == true { return "\(name) · minimized" }
+        if window.state == "maximized" { return "\(name) · maximized" }
+        return name
     }
 
     private func symbol(for process: String) -> String {
