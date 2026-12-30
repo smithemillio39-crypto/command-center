@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/command-center-remote-upgrade
+      - feature/professor-quack-ipa
     paths:
       - "ios/ProfessorQuack/**"
       - "ios/project.yml"

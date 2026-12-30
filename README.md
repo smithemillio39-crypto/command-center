@@ -63,7 +63,7 @@ port-forwarding.
 2. In a Windows terminal, run `tailscale serve --bg 8765`. Keep Tailscale connected
    and use the HTTPS `.ts.net` address that the command reports.
 3. In **Actions**, run **Build Professor Quack iOS artifact** on
-   `feature/command-center-remote-upgrade`. Download the latest
+   `feature/professor-quack-ipa`. Download the latest
    `ProfessorQuack-ipa-<number>` artifact and extract `ProfessorQuack.ipa`.
 4. Install the unsigned IPA with Sideloadly as described above. In the app,
    enter the HTTPS `.ts.net` address from Tailscale Serve.
