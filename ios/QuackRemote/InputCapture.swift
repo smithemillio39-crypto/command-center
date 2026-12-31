@@ -635,18 +635,18 @@ final class HardwareInput {
     func start() {
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: GCMouse.didConnectNotification, object: nil, queue: .main) { [weak self] note in
+        observers.append(center.addObserver(forName: .GCMouseDidConnect, object: nil, queue: .main) { [weak self] note in
             if let mouse = note.object as? GCMouse { self?.attachMouse(mouse) }
         })
-        observers.append(center.addObserver(forName: GCMouse.didDisconnectNotification, object: nil, queue: .main) { [weak self] note in
+        observers.append(center.addObserver(forName: .GCMouseDidDisconnect, object: nil, queue: .main) { [weak self] note in
             guard let self, let mouse = note.object as? GCMouse, mouse === self.mouse else { return }
             self.mouse = nil
             self.mouseConnected = false
         })
-        observers.append(center.addObserver(forName: GCKeyboard.didConnectNotification, object: nil, queue: .main) { [weak self] note in
+        observers.append(center.addObserver(forName: .GCKeyboardDidConnect, object: nil, queue: .main) { [weak self] note in
             if let keyboard = note.object as? GCKeyboard { self?.attachKeyboard(keyboard) }
         })
-        observers.append(center.addObserver(forName: GCKeyboard.didDisconnectNotification, object: nil, queue: .main) { [weak self] note in
+        observers.append(center.addObserver(forName: .GCKeyboardDidDisconnect, object: nil, queue: .main) { [weak self] note in
             guard let self, let keyboard = note.object as? GCKeyboard, keyboard === self.keyboard else { return }
             self.keyboard = nil
             self.keyboardConnected = false
