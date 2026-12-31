@@ -305,6 +305,7 @@ struct LiveDesktopView: View {
             .accessibilityLabel("Reconnect stream")
 
             Menu {
+                Button("Turn screen off") { client.sendCommand("system.displayOff") }
                 Button("Lock PC") { client.sendCommand("system.lock") }
                 Button("Shut down in 60s") { client.sendCommand("system.shutdown") }
                 Button("Restart in 60s") { client.sendCommand("system.restart") }
