@@ -661,8 +661,8 @@ final class HardwareInput {
         }
         observers.removeAll()
         mouse?.mouseInput?.mouseMovedHandler = nil
-        mouse?.mouseInput?.leftButton.pressedChangedHandler = nil
-        mouse?.mouseInput?.rightButton.pressedChangedHandler = nil
+        mouse?.mouseInput?.leftButton?.pressedChangedHandler = nil
+        mouse?.mouseInput?.rightButton?.pressedChangedHandler = nil
         keyboard?.keyboardInput?.keyChangedHandler = nil
         mouse = nil
         keyboard = nil
@@ -684,10 +684,10 @@ final class HardwareInput {
             let factor = 1.7 * self.sensitivity
             self.onMoveRel?(Double(dx) * factor, Double(dy) * factor)
         }
-        input.leftButton.pressedChangedHandler = { [weak self] _, _, pressed in
+        input.leftButton?.pressedChangedHandler = { [weak self] _, _, pressed in
             self?.onMouseButton?(1, pressed)
         }
-        input.rightButton.pressedChangedHandler = { [weak self] _, _, pressed in
+        input.rightButton?.pressedChangedHandler = { [weak self] _, _, pressed in
             self?.onMouseButton?(2, pressed)
         }
     }
@@ -695,7 +695,7 @@ final class HardwareInput {
     private func attachKeyboard(_ keyboard: GCKeyboard) {
         self.keyboard = keyboard
         keyboardConnected = true
-        keyboard.keyboardInput?.keyChangedHandler = { [weak self] _, key, pressed in
+        keyboard.keyboardInput?.keyChangedHandler = { [weak self] _, _, key, pressed in
             guard let usage = UIKeyboardHIDUsage(rawValue: key.rawValue) else { return }
             if pressed {
                 self?.onKeyDown?(usage)
