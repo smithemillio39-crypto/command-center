@@ -333,7 +333,7 @@ function streamScreen(req, res, url) {
   console.log(`paddle: opening ${width}px @ ${fps} fps (q${quality})`);
 
   const ff = spawn(
-    'ffmpeg',
+    process.env.FFMPEG_PATH || 'ffmpeg',
     [
       '-hide_banner', '-loglevel', 'error', '-nostdin',
       '-f', 'gdigrab', '-framerate', String(fps), '-i', 'desktop',
@@ -406,7 +406,7 @@ function streamScreen(req, res, url) {
 /* -------------------------------------------------------------- input pipe */
 
 let inputProcess = null;
-const INPUT_TYPES = new Set(['move', 'down', 'up', 'click', 'scroll', 'key', 'type']);
+const INPUT_TYPES = new Set(['move', 'moverel', 'down', 'up', 'click', 'scroll', 'key', 'keydown', 'keyup', 'type']);
 const MAX_TYPED_CHARS = 4000;
 
 function inputHelper() {
@@ -435,9 +435,16 @@ function applyInput(body) {
     const d = Number(body.d);
     if (!Number.isInteger(d) || Math.abs(d) > 2000) throw new Error('scroll needs an integer d');
   }
-  if (type === 'key') {
+  if (type === 'moverel') {
+    const dx = Number(body.dx);
+    const dy = Number(body.dy);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.abs(dx) > 2000 || Math.abs(dy) > 2000) {
+      throw new Error('moverel needs dx and dy between -2000 and 2000');
+    }
+  }
+  if (type === 'key' || type === 'keydown' || type === 'keyup') {
     const vk = Number(body.vk);
-    if (!Number.isInteger(vk) || vk < 1 || vk > 254) throw new Error('key needs a virtual-key code 1..254');
+    if (!Number.isInteger(vk) || vk < 1 || vk > 254) throw new Error(`${type} needs a virtual-key code 1..254`);
   }
   if (type === 'type') {
     if (typeof body.text !== 'string' || body.text.length === 0) {

@@ -87,6 +87,7 @@ $LEFT_UP = 0x0004
 $RIGHT_DOWN = 0x0008
 $RIGHT_UP = 0x0010
 $WHEEL = 0x0800
+$MOVE = 0x0001
 $KEY_UP = 0x0002
 
 function Move-Pointer([double]$x, [double]$y) {
@@ -122,10 +123,25 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
             Press-Button -button $button -down $true
             Press-Button -button $button -down $false
         }
-        'scroll' { [CCInput]::mouse_event($WHEEL, 0, 0, [int]$message.d, [UIntPtr]::Zero) }
+        'scroll' {
+            # One notch is 120 wheel units. The phone sends notches.
+            [CCInput]::mouse_event($WHEEL, 0, 0, ([int]$message.d * 120), [UIntPtr]::Zero)
+        }
+        'moverel' {
+            # Relative pointer move for a trackpad or a plugged-in mouse.
+            [CCInput]::mouse_event($MOVE, [int]$message.dx, [int]$message.dy, 0, [UIntPtr]::Zero)
+        }
         'key' {
             $vk = [byte][int]$message.vk
             [CCInput]::keybd_event($vk, 0, 0, [UIntPtr]::Zero)
+            [CCInput]::keybd_event($vk, 0, $KEY_UP, [UIntPtr]::Zero)
+        }
+        'keydown' {
+            $vk = [byte][int]$message.vk
+            [CCInput]::keybd_event($vk, 0, 0, [UIntPtr]::Zero)
+        }
+        'keyup' {
+            $vk = [byte][int]$message.vk
             [CCInput]::keybd_event($vk, 0, $KEY_UP, [UIntPtr]::Zero)
         }
         'type' {
