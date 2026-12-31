@@ -660,9 +660,11 @@ final class HardwareInput {
             NotificationCenter.default.removeObserver(observer)
         }
         observers.removeAll()
-        mouse?.mouseInput?.mouseMovedHandler = nil
-        mouse?.mouseInput?.leftButton?.pressedChangedHandler = nil
-        mouse?.mouseInput?.rightButton?.pressedChangedHandler = nil
+        if let input = mouse?.mouseInput {
+            input.mouseMovedHandler = nil
+            input.leftButton.pressedChangedHandler = nil
+            input.rightButton.pressedChangedHandler = nil
+        }
         keyboard?.keyboardInput?.keyChangedHandler = nil
         mouse = nil
         keyboard = nil
@@ -684,10 +686,10 @@ final class HardwareInput {
             let factor = 1.7 * self.sensitivity
             self.onMoveRel?(Double(dx) * factor, Double(dy) * factor)
         }
-        input.leftButton?.pressedChangedHandler = { [weak self] _, _, pressed in
+        input.leftButton.pressedChangedHandler = { [weak self] _, _, pressed in
             self?.onMouseButton?(1, pressed)
         }
-        input.rightButton?.pressedChangedHandler = { [weak self] _, _, pressed in
+        input.rightButton.pressedChangedHandler = { [weak self] _, _, pressed in
             self?.onMouseButton?(2, pressed)
         }
     }
