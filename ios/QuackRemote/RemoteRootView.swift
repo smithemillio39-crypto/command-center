@@ -31,7 +31,7 @@ struct RemoteRootView: View {
             guard !loaded else { return }
             loaded = true
             address = savedURL.isEmpty
-                ? "https://desktop-ej8ldgc.tail94b24c.ts.net/quack-remote"
+                ? "https://desktop-ej8ldgc.tail94b24c.ts.net:8443"
                 : savedURL
             token = savedToken
         }
@@ -66,7 +66,7 @@ struct RemoteRootView: View {
                         Text("Tailscale HTTPS address")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(QuackTheme.text)
-                        TextField("https://my-pc.my-tailnet.ts.net/quack-remote", text: $address)
+                        TextField("https://my-pc.my-tailnet.ts.net:8443", text: $address)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
