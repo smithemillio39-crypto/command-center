@@ -663,7 +663,7 @@ final class HardwareInput {
         if let input = mouse?.mouseInput {
             input.mouseMovedHandler = nil
             input.leftButton.pressedChangedHandler = nil
-            input.rightButton.pressedChangedHandler = nil
+            input.rightButton?.pressedChangedHandler = nil
         }
         keyboard?.keyboardInput?.keyChangedHandler = nil
         mouse = nil
@@ -689,7 +689,7 @@ final class HardwareInput {
         input.leftButton.pressedChangedHandler = { [weak self] _, _, pressed in
             self?.onMouseButton?(1, pressed)
         }
-        input.rightButton.pressedChangedHandler = { [weak self] _, _, pressed in
+        input.rightButton?.pressedChangedHandler = { [weak self] _, _, pressed in
             self?.onMouseButton?(2, pressed)
         }
     }
