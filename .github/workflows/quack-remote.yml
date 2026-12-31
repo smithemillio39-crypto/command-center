@@ -1,7 +1,8 @@
 name: Build Quack Remote iPhone app
 
-# Builds the Quack Remote target on a cloud Mac and publishes the unsigned
-# .ipa as a GitHub release, so it can be installed with Sideloadly on Windows.
+# Builds the Command Center target (now the Quack Remote screen, same app ID
+# and name) on a cloud Mac and publishes the unsigned .ipa as a GitHub
+# release, so it installs over the existing Command Center with Sideloadly.
 
 on:
   push:
@@ -36,12 +37,12 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Compile Quack Remote (unsigned)
+      - name: Compile Command Center as Quack Remote (unsigned)
         run: |
           set -o pipefail
           xcodebuild \
             -project CommandCenter.xcodeproj \
-            -scheme QuackRemote \
+            -scheme CommandCenter \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -54,21 +55,22 @@ jobs:
       - name: Package unsigned IPA
         run: |
           set -euo pipefail
-          APP="build/Build/Products/Release-iphoneos/QuackRemote.app"
+          APP="build/Build/Products/Release-iphoneos/CommandCenter.app"
           test -d "$APP"
-          BUILD_NUMBER=$((1 + ${{ github.run_number }}))
+          BUILD_NUMBER=$((500 + ${{ github.run_number }}))
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist"
-          rm -rf Payload QuackRemote.ipa
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          rm -rf Payload CommandCenter.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/
-          zip -qry QuackRemote.ipa Payload
-          ls -lh QuackRemote.ipa
+          zip -qry CommandCenter.ipa Payload
+          ls -lh CommandCenter.ipa
 
       - uses: actions/upload-artifact@v4
         with:
-          name: QuackRemote-ipa
-          path: ios/QuackRemote.ipa
+          name: CommandCenter-quack-remote-ipa
+          path: ios/CommandCenter.ipa
           if-no-files-found: error
           retention-days: 30
 
@@ -80,9 +82,9 @@ jobs:
           set -euo pipefail
           TAG="quack-remote-build-${GITHUB_RUN_NUMBER}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" ios/QuackRemote.ipa --clobber
+            gh release upload "$TAG" ios/CommandCenter.ipa --clobber
           else
-            gh release create "$TAG" ios/QuackRemote.ipa \
+            gh release create "$TAG" ios/CommandCenter.ipa \
               --title "Quack Remote build ${GITHUB_RUN_NUMBER}" \
-              --notes "Unsigned iPhone app build of ${GITHUB_SHA:0:7}. Install with Sideloadly."
+              --notes "Unsigned iPhone app build of ${GITHUB_SHA:0:7}. Same app ID as Command Center. Install with Sideloadly."
           fi

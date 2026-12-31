@@ -19,13 +19,14 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: CommandCenter
+      - path: QuackRemote
+      - path: CommandCenter/Assets.xcassets
     info:
       path: CommandCenter/Info.plist
       properties:
         CFBundleDisplayName: Command Center
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "2.0"
+        CFBundleVersion: "500"
         LSRequiresIPhoneOS: true
         UIUserInterfaceStyle: Dark
         UIApplicationSceneManifest:
@@ -34,6 +35,8 @@ targets:
           UIColorName: ""
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: Command Center sends commands to the agent running on your own PC, over your home network.
         NSCameraUsageDescription: The camera reads the pairing QR that LYRA shows on your PC, so you do not have to type the address and token.
         CFBundleURLTypes:
