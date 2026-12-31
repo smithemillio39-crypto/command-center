@@ -235,10 +235,31 @@ struct LiveDesktopView: View {
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
-        .onAppear { client.start() }
-        .onDisappear { client.stop() }
+        .onAppear {
+            let hardware = HardwareInput.shared
+            hardware.sensitivity = sensitivity
+            hardware.onMoveRel = { dx, dy in client.sendMoveRel(dx: dx, dy: dy) }
+            hardware.onMouseButton = { button, down in
+                if down {
+                    client.sendDown(button: button)
+                } else {
+                    client.sendUp(button: button)
+                }
+            }
+            hardware.onKeyDown = { usage in keyDown(usage, nil) }
+            hardware.onKeyUp = { usage in keyUp(usage) }
+            hardware.start()
+            client.start()
+        }
+        .onDisappear {
+            HardwareInput.shared.stop()
+            client.stop()
+        }
         .onChange(of: scrollSpeed) { _, value in client.scrollSpeed = value }
-        .onChange(of: sendPercent) { _, value in client.sendPercent = value }
+        .onChange(of: sendPercent) { _, value in
+            client.sendPercent = value
+            HardwareInput.shared.sensitivity = sensitivity
+        }
     }
 
     // MARK: top toolbar
@@ -663,7 +684,10 @@ struct LiveDesktopView: View {
     }
 
     private func keyDown(_ usage: UIKeyboardHIDUsage, _ characters: String?) {
-        if let vk = KeyMap.modifierVk(usage) ?? KeyMap.vk(usage) {
+        let mapped = KeyMap.modifierVk(usage) ?? KeyMap.vk(usage)
+        // A keyboard handled by GameController already sent this key. Skip the duplicate.
+        if mapped != nil && HardwareInput.shared.keyboardConnected { return }
+        if let vk = mapped {
             if heldVks.contains(vk) {
                 // A repeat while the key is held: tap it again so the PC repeats.
                 client.sendKeyTap(vk)
@@ -677,7 +701,9 @@ struct LiveDesktopView: View {
     }
 
     private func keyUp(_ usage: UIKeyboardHIDUsage) {
-        guard let vk = KeyMap.modifierVk(usage) ?? KeyMap.vk(usage) else { return }
+        let mapped = KeyMap.modifierVk(usage) ?? KeyMap.vk(usage)
+        if mapped != nil && HardwareInput.shared.keyboardConnected { return }
+        guard let vk = mapped else { return }
         heldVks.remove(vk)
         client.sendKeyUp(vk)
     }

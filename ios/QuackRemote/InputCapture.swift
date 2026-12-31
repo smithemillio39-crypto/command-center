@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import GameController
 
 // MARK: - Windows virtual-key codes
 
@@ -141,6 +142,8 @@ final class ScreenSurfaceView: UIView {
 
     @objc private func handleHover(_ gesture: UIHoverGestureRecognizer) {
         guard gesture.state == .began || gesture.state == .changed else { return }
+        // When a mouse is handled by GameController, it moves the cursor. Do not move twice.
+        guard !HardwareInput.shared.mouseConnected else { return }
         let (x, y) = normalized(gesture.location(in: self))
         onMoveTo?(x, y)
     }
@@ -158,8 +161,12 @@ final class ScreenSurfaceView: UIView {
         }
     }
 
+    private func isPointerTouch(_ touch: UITouch) -> Bool {
+        HardwareInput.shared.mouseConnected && touch.type != .direct
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = touches.first else { return }
+        guard let touch = touches.first, !isPointerTouch(touch) else { return }
         startPoint = touch.location(in: self)
         moved = false
         longFired = false
@@ -173,7 +180,7 @@ final class ScreenSurfaceView: UIView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = touches.first else { return }
+        guard let touch = touches.first, !isPointerTouch(touch) else { return }
         let point = touch.location(in: self)
         let dx = point.x - startPoint.x
         let dy = point.y - startPoint.y
@@ -191,7 +198,7 @@ final class ScreenSurfaceView: UIView {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         longTimer?.invalidate()
         longTimer = nil
-        guard let touch = touches.first else { return }
+        guard let touch = touches.first, !isPointerTouch(touch) else { return }
         if !moved && !longFired {
             let (x, y) = normalized(touch.location(in: self))
             onClick?(1, x, y)
@@ -246,6 +253,7 @@ final class TrackpadSurfaceView: UIView, UIGestureRecognizerDelegate {
     private var scrollRemainder: CGFloat = 0
     private var wheelRemainder: CGFloat = 0
     private var lastMoveSent = Date.distantPast
+    private var tracking = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -282,6 +290,8 @@ final class TrackpadSurfaceView: UIView, UIGestureRecognizerDelegate {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first(where: { !(HardwareInput.shared.mouseConnected && $0.type != .direct) }) else { return }
+        tracking = true
         let active = activeTouches(event)
         if active.count >= 2 {
             multi = true
@@ -290,7 +300,6 @@ final class TrackpadSurfaceView: UIView, UIGestureRecognizerDelegate {
             scrollRemainder = 0
             return
         }
-        guard let touch = touches.first else { return }
         multi = false
         moved = false
         startPoint = touch.location(in: self)
@@ -316,7 +325,7 @@ final class TrackpadSurfaceView: UIView, UIGestureRecognizerDelegate {
             return
         }
 
-        guard let touch = touches.first else { return }
+        guard tracking, let touch = touches.first(where: { !(HardwareInput.shared.mouseConnected && $0.type != .direct) }) else { return }
         let point = touch.location(in: self)
         let dx = point.x - lastPoint.x
         let dy = point.y - lastPoint.y
@@ -334,6 +343,7 @@ final class TrackpadSurfaceView: UIView, UIGestureRecognizerDelegate {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard tracking else { return }
         guard activeTouches(event).isEmpty else { return }
         if multi {
             if !multiMoved { onClick?(2) }
@@ -349,6 +359,7 @@ final class TrackpadSurfaceView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func reset() {
+        tracking = false
         moved = false
         multi = false
         multiMoved = false
@@ -356,7 +367,10 @@ final class TrackpadSurfaceView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func activeTouches(_ event: UIEvent?) -> [UITouch] {
-        (event?.allTouches ?? []).filter { $0.phase != .ended && $0.phase != .cancelled }
+        (event?.allTouches ?? []).filter {
+            $0.phase != .ended && $0.phase != .cancelled &&
+                !(HardwareInput.shared.mouseConnected && $0.type != .direct)
+        }
     }
 
     private func centroid(_ touches: [UITouch]) -> CGPoint {
@@ -590,5 +604,104 @@ struct HardwareKeyCapture: UIViewRepresentable {
     func updateUIView(_ view: KeyCaptureView, context: Context) {
         view.onDown = onDown
         view.onUp = onUp
+    }
+}
+
+// MARK: - Plugged-in mouse and keyboard (GameController)
+
+/// Reads a mouse and a keyboard that are plugged into the iPhone or connected by
+/// Bluetooth, through Apple's GameController framework. This works while the
+/// live view is open, even when a button has focus.
+final class HardwareInput {
+    static let shared = HardwareInput()
+
+    /// True while a mouse is handled here, so touch views do not act twice.
+    private(set) var mouseConnected = false
+    /// True while a keyboard is handled here, so key capture does not act twice.
+    private(set) var keyboardConnected = false
+
+    var sensitivity: Double = 1.0
+    var onMoveRel: ((Double, Double) -> Void)?
+    var onMouseButton: ((Int, Bool) -> Void)?
+    var onKeyDown: ((UIKeyboardHIDUsage) -> Void)?
+    var onKeyUp: ((UIKeyboardHIDUsage) -> Void)?
+
+    private var mouse: GCMouse?
+    private var keyboard: GCKeyboard?
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {}
+
+    func start() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: GCMouse.didConnectNotification, object: nil, queue: .main) { [weak self] note in
+            if let mouse = note.object as? GCMouse { self?.attachMouse(mouse) }
+        })
+        observers.append(center.addObserver(forName: GCMouse.didDisconnectNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, let mouse = note.object as? GCMouse, mouse === self.mouse else { return }
+            self.mouse = nil
+            self.mouseConnected = false
+        })
+        observers.append(center.addObserver(forName: GCKeyboard.didConnectNotification, object: nil, queue: .main) { [weak self] note in
+            if let keyboard = note.object as? GCKeyboard { self?.attachKeyboard(keyboard) }
+        })
+        observers.append(center.addObserver(forName: GCKeyboard.didDisconnectNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, let keyboard = note.object as? GCKeyboard, keyboard === self.keyboard else { return }
+            self.keyboard = nil
+            self.keyboardConnected = false
+        })
+        if let mouse = GCMouse.mice().first { attachMouse(mouse) }
+        if let keyboard = GCKeyboard.coalesced { attachKeyboard(keyboard) }
+    }
+
+    func stop() {
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observers.removeAll()
+        mouse?.mouseInput?.mouseMovedHandler = nil
+        mouse?.mouseInput?.leftButton.pressedChangedHandler = nil
+        mouse?.mouseInput?.rightButton.pressedChangedHandler = nil
+        keyboard?.keyboardInput?.keyChangedHandler = nil
+        mouse = nil
+        keyboard = nil
+        mouseConnected = false
+        keyboardConnected = false
+        onMoveRel = nil
+        onMouseButton = nil
+        onKeyDown = nil
+        onKeyUp = nil
+    }
+
+    private func attachMouse(_ mouse: GCMouse) {
+        self.mouse = mouse
+        mouseConnected = true
+        guard let input = mouse.mouseInput else { return }
+
+        input.mouseMovedHandler = { [weak self] _, dx, dy in
+            guard let self else { return }
+            let factor = 1.7 * self.sensitivity
+            self.onMoveRel?(Double(dx) * factor, Double(dy) * factor)
+        }
+        input.leftButton.pressedChangedHandler = { [weak self] _, _, pressed in
+            self?.onMouseButton?(1, pressed)
+        }
+        input.rightButton.pressedChangedHandler = { [weak self] _, _, pressed in
+            self?.onMouseButton?(2, pressed)
+        }
+    }
+
+    private func attachKeyboard(_ keyboard: GCKeyboard) {
+        self.keyboard = keyboard
+        keyboardConnected = true
+        keyboard.keyboardInput?.keyChangedHandler = { [weak self] _, key, pressed in
+            guard let usage = UIKeyboardHIDUsage(rawValue: key.rawValue) else { return }
+            if pressed {
+                self?.onKeyDown?(usage)
+            } else {
+                self?.onKeyUp?(usage)
+            }
+        }
     }
 }

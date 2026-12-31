@@ -221,6 +221,14 @@ final class RemoteClient: ObservableObject {
         send(payload)
     }
 
+    func sendDown(button: Int) {
+        send(["t": "down", "b": button])
+    }
+
+    func sendUp(button: Int) {
+        send(["t": "up", "b": button])
+    }
+
     func sendMoveRel(dx: Double, dy: Double) {
         let dxInt = Int(dx.rounded())
         let dyInt = Int(dy.rounded())
