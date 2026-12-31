@@ -38,8 +38,10 @@ jobs:
         run: xcodegen generate
 
       - name: Compile Command Center as Quack Remote (unsigned)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -o pipefail
+          set +e
           xcodebuild \
             -project CommandCenter.xcodeproj \
             -scheme CommandCenter \
@@ -50,7 +52,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build > /tmp/xcode.log 2>&1
+          status=$?
+          grep -E "error:|BUILD SUCCEEDED|BUILD FAILED" /tmp/xcode.log | sort -u | head -60
+          if [ "$status" -ne 0 ]; then
+            grep -E "error:|BUILD FAILED" /tmp/xcode.log | sort -u | head -60 > /tmp/build-errors.txt
+            gh release view build-errors --repo smithemillio39-crypto/command-center >/dev/null 2>&1 \
+              || gh release create build-errors --repo smithemillio39-crypto/command-center --title "Build errors" --notes "Temporary build diagnostics"
+            gh release edit build-errors --repo smithemillio39-crypto/command-center --notes-file /tmp/build-errors.txt
+          fi
+          exit $status
 
       - name: Package unsigned IPA
         run: |
