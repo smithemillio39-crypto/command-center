@@ -167,6 +167,7 @@ struct LiveDesktopView: View {
     @State private var scrollSpeed = 1.0
     @State private var sendPercent = 100.0
     @State private var heldVks: Set<Int> = []
+    @State private var fullscreen = false
     @FocusState private var typing: Bool
 
     private var sensitivity: Double { 0.6 + 1.1 * (sendPercent / 100.0) }
@@ -177,29 +178,51 @@ struct LiveDesktopView: View {
             ZStack {
                 QuackTheme.ink.ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    topBar
-                        .padding(.horizontal, 10)
-                        .padding(.top, 6)
-                        .padding(.bottom, 4)
+                if fullscreen {
+                    screenArea
+                        .ignoresSafeArea()
 
-                    if landscape {
-                        HStack(spacing: 8) {
-                            screenArea
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            controlPanel(compact: true)
-                                .frame(width: 290)
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Button(action: exitFullscreen) {
+                                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(QuackTheme.text)
+                                    .frame(width: 38, height: 38)
+                                    .glassButton()
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Exit full screen")
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 6)
-                    } else {
-                        screenArea
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(.horizontal, 10)
-                        controlPanel(compact: false)
+                        Spacer()
+                    }
+                    .padding(12)
+                } else {
+                    VStack(spacing: 0) {
+                        topBar
                             .padding(.horizontal, 10)
                             .padding(.top, 6)
-                            .padding(.bottom, 8)
+                            .padding(.bottom, 4)
+
+                        if landscape {
+                            HStack(spacing: 8) {
+                                screenArea
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                controlPanel(compact: true)
+                                    .frame(width: 290)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.bottom, 6)
+                        } else {
+                            screenArea
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .padding(.horizontal, 10)
+                            controlPanel(compact: false)
+                                .padding(.horizontal, 10)
+                                .padding(.top, 6)
+                                .padding(.bottom, 8)
+                        }
                     }
                 }
 
@@ -258,6 +281,16 @@ struct LiveDesktopView: View {
                     .background(Capsule().fill(Color.red.opacity(0.8)))
             }
 
+            Button(action: enterFullscreen) {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(QuackTheme.text)
+                    .frame(width: 32, height: 32)
+                    .glassButton()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Full screen")
+
             Button {
                 NotificationCenter.default.post(name: .quackRefocusKeys, object: nil)
                 client.start()
@@ -290,10 +323,33 @@ struct LiveDesktopView: View {
 
     // MARK: live screen
 
+    private func enterFullscreen() {
+        fullscreen = true
+        forceOrientation(.landscape)
+        NotificationCenter.default.post(name: .quackRefocusKeys, object: nil)
+    }
+
+    private func exitFullscreen() {
+        fullscreen = false
+        forceOrientation(.allButUpsideDown)
+        NotificationCenter.default.post(name: .quackRefocusKeys, object: nil)
+    }
+
+    private func forceOrientation(_ mask: UIInterfaceOrientationMask) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+        guard let scene else { return }
+        if #available(iOS 16.0, *) {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+        }
+    }
+
+    private var screenRadius: CGFloat { fullscreen ? 0 : 14 }
+
     private var screenArea: some View {
         GeometryReader { geo in
             ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: screenRadius, style: .continuous)
                     .fill(Color.black)
 
                 if let image = client.frame {
@@ -326,10 +382,10 @@ struct LiveDesktopView: View {
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: screenRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(QuackTheme.violet.opacity(0.35), lineWidth: 1)
+                RoundedRectangle(cornerRadius: screenRadius, style: .continuous)
+                    .strokeBorder(QuackTheme.violet.opacity(fullscreen ? 0 : 0.35), lineWidth: 1)
             )
         }
         .frame(minHeight: 120)
